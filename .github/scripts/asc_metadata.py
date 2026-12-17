@@ -1,11 +1,14 @@
-"""Report, and with APPLY=1 set, the App Store metadata of Latchwell's single pre-release version from a JSON file
-committed in the app repo (docs/release/app-store-metadata.json). Without APPLY it only reads and prints.
-Never submits for review and never changes prices; sets availability only when none exists yet. Secrets come from env."""
+"""Report, and with APPLY=1 set, the App Store metadata of Latchwell's editable version from a JSON file committed in
+the app repo (docs/release/app-store-metadata.json). The version is the one named by version.versionString; with
+APPLY it is created when missing. A version that is live or in review is never written. Without APPLY it only reads.
+With SUBMIT=1 as well, and only when every write succeeded, the version is submitted for App Review.
+Never changes prices; sets availability only when none exists yet. Secrets come from env."""
 import base64, json, os, sys, time, urllib.request, urllib.error
 import jwt
 
 BUNDLE = "app.latchwell.ios"
 apply = os.environ.get("APPLY") == "1"
+submit = apply and os.environ.get("SUBMIT") == "1"
 spec = json.load(open(sys.argv[1])) if len(sys.argv) > 1 else {}
 key = base64.b64decode(os.environ["ASC_KEY_B64"]).decode()
 tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
@@ -38,20 +41,47 @@ apps = call("GET", "/v1/apps?limit=50&fields%5Bapps%5D=bundleId,name,primaryLoca
 app = next(a for a in apps if a["attributes"]["bundleId"] == BUNDLE); A = app["id"]
 show("app", app["attributes"])
 
+# Editable states; anything else (live, in review, pending release) is never written.
+EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+def vstate(vid):
+    r = call("GET", f"/v1/appStoreVersions/{vid}?fields%5BappStoreVersions%5D=appVersionState", fatal=False)
+    return r and r["data"]["attributes"].get("appVersionState")
+vers = call("GET", f"/v1/apps/{A}/appStoreVersions?filter%5Bplatform%5D=IOS&fields%5BappStoreVersions%5D=versionString&limit=200")["data"]
+for x in vers: print("appStoreVersion", x["attributes"]["versionString"], vstate(x["id"]))
+want = (spec.get("version") or {}).get("versionString")
+if apply and not want: sys.exit("version.versionString is required to write; nothing written")
+match = [x for x in vers if x["attributes"]["versionString"] == want] if want else (vers if len(vers) == 1 else [])
+if match: V = match[0]["id"]
+elif apply and want:
+    V = call("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions", "attributes": {"platform": "IOS", "versionString": want},
+             "relationships": {"app": {"data": {"type": "apps", "id": A}}}}})["data"]["id"]
+    print("created appStoreVersion", want)
+else:
+    print(f"no version {want or '(unnamed)'} to report on"); sys.exit(0)
+VSTATE = vstate(V)
+if apply and VSTATE not in EDITABLE: sys.exit(f"version {want} is {VSTATE}: not editable, metadata not written")
+
 infos = call("GET", f"/v1/apps/{A}/appInfos?include=primaryCategory,secondaryCategory")
 for inf in infos["data"]:
     rel = inf.get("relationships", {})
     print("appInfo", inf["id"][:8], "primary", (rel.get("primaryCategory", {}).get("data") or {}).get("id"),
           "secondary", (rel.get("secondaryCategory", {}).get("data") or {}).get("id"))
-info = infos["data"][0]
+# A live app has two appInfos: the live one (read-only) and the one for the version being prepared.
+def istate(iid):
+    r = call("GET", f"/v1/appInfos/{iid}?fields%5BappInfos%5D=state", fatal=False)
+    return r and r["data"]["attributes"].get("state")
+istates = {inf["id"]: istate(inf["id"]) for inf in infos["data"]}
+print("appInfo states", {k[:8]: v for k, v in istates.items()})
+INFO_EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED"}
+info = next((inf for inf in infos["data"] if istates[inf["id"]] in INFO_EDITABLE), None)
+if info is None:
+    if apply: sys.exit(f"no editable appInfo (states {sorted(map(str, istates.values()))}); metadata not written")
+    info = infos["data"][0]
 ilocs = call("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")["data"]
 for l in ilocs: show(f"appInfoLocalization {l['attributes']['locale']}", l["attributes"], ["name", "subtitle", "privacyPolicyUrl", "privacyChoicesUrl"])
 age = call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration", fatal=False)
 if age: show("ageRatingDeclaration", age["data"]["attributes"])
 
-vers = call("GET", f"/v1/apps/{A}/appStoreVersions?fields%5BappStoreVersions%5D=versionString")["data"]
-if len(vers) != 1: sys.exit(f"expected one pre-release version, found {len(vers)}")
-V = vers[0]["id"]
 for f in ["appVersionState", "appStoreState", "copyright", "releaseType", "earliestReleaseDate", "usesIdfa", "downloadable"]:
     r = call("GET", f"/v1/appStoreVersions/{V}?fields%5BappStoreVersions%5D={f}", fatal=False)
     print(f"version.{f} =", None if r is None else r["data"]["attributes"].get(f))
@@ -136,4 +166,21 @@ if spec.get("availability") and avail is None:
                                        "territoryAvailabilities": {"data": [{"type": "territoryAvailabilities", "id": f"${{{t}}}"} for t in allt]}}},
             "included": [{"type": "territoryAvailabilities", "id": f"${{{t}}}", "attributes": {"available": t in on},
                           "relationships": {"territory": {"data": {"type": "territories", "id": t}}}} for t in allt]})
-print("failed:", failed or "none"); sys.exit(1 if failed else 0)
+print("failed:", failed or "none")
+if failed: sys.exit(1)
+if submit:
+    # Never reuse a draft submission: it may hold items someone else prepared. Stop and let the owner deal with it.
+    open_subs = call("GET", f"/v1/reviewSubmissions?filter%5Bapp%5D={A}&filter%5Bplatform%5D=IOS&filter%5Bstate%5D=READY_FOR_REVIEW,WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES")
+    if open_subs.get("data"):
+        sys.exit("an open review submission already exists (" + ", ".join(x["attributes"].get("state") or "?" for x in open_subs["data"]) +
+                 "); metadata applied, not submitted. Finish or remove it in App Store Connect.")
+    sid = call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions", "attributes": {"platform": "IOS"},
+               "relationships": {"app": {"data": {"type": "apps", "id": A}}}}})["data"]["id"]
+    call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems",
+         "relationships": {"reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sid}},
+                           "appStoreVersion": {"data": {"type": "appStoreVersions", "id": V}}}}})
+    items = call("GET", f"/v1/reviewSubmissions/{sid}/items?include=appStoreVersion")["data"]
+    got = [((x.get("relationships", {}).get("appStoreVersion") or {}).get("data") or {}).get("id") for x in items]
+    if got != [V]: sys.exit(f"review submission {sid} holds {got}, expected only {V}; not submitted")
+    r = call("PATCH", f"/v1/reviewSubmissions/{sid}", {"data": {"type": "reviewSubmissions", "id": sid, "attributes": {"submitted": True}}})
+    print("submitted for review:", want, "state", r["data"]["attributes"].get("state"))

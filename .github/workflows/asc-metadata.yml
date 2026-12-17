@@ -1,12 +1,15 @@
 name: asc-metadata
 # Reports the App Store metadata of the pre-release version; with apply, sets it from
-# docs/release/app-store-metadata.json in the app repo. Never submits for review, never changes price or availability.
+# docs/release/app-store-metadata.json in the app repo (creating the named version if missing); with submit as well,
+# submits that version for App Review. Never changes price; sets availability only when none exists.
 on:
   workflow_dispatch:
     inputs:
       sha: { description: "Forgejo commit holding the metadata", required: true }
       apply: { description: "write the metadata (default: report only)", type: boolean, default: false }
+      submit: { description: "after a clean apply, submit the version for App Review", type: boolean, default: false }
 permissions: { contents: read }
+concurrency: { group: asc-metadata, cancel-in-progress: false }
 jobs:
   metadata:
     runs-on: ubuntu-latest
@@ -28,6 +31,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_B64 }}
           APPLY: "${{ inputs.apply && '1' || '0' }}"
+          SUBMIT: "${{ inputs.submit && '1' || '0' }}"
         run: |
           set -euo pipefail
           pip install -q pyjwt cryptography >/dev/null 2>&1
