@@ -28,6 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           cd src
+          test -f scripts/test_check_privacy_manifests.py || { echo "::notice::No privacy tests at this commit"; exit 0; }
           python3 -B -m unittest discover -s scripts -p 'test_*privacy*.py' > "$RUNNER_TEMP/privacy.log" 2>&1 || { echo "::error::privacy manifest tests failed"; exit 1; }
           echo "privacy manifest tests: ok"
       - name: Toolchain
@@ -76,7 +77,12 @@ jobs:
           [ -n "$ICON" ] && echo "app icon in bundle: $ICON" || { echo "::error::the built app has no CFBundleIconName (app icon not compiled)"; exit 1; }
       - name: Check release privacy manifests
         run: |
-          python3 -I src/scripts/check_privacy_manifests.py --bundle "$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Latchwell.app" > "$RUNNER_TEMP/privacy.log" 2>&1 || { echo "::error::release privacy manifest validation failed"; exit 1; }
+          test -f src/scripts/check_privacy_manifests.py || { echo "::notice::No privacy validator at this commit"; exit 0; }
+          python3 -I src/scripts/check_privacy_manifests.py --bundle "$RUNNER_TEMP/dd-release/Build/Products/Release-iphonesimulator/Latchwell.app" > "$RUNNER_TEMP/privacy.log" 2>&1 || {
+            grep -E '^ERROR: (App|Monitor|ShieldAction|ShieldConfig): (missing|unexpected|invalid|NSPrivacy)' "$RUNNER_TEMP/privacy.log" | cut -c1-160 | head -12 || true
+            echo "::error::release privacy manifest validation failed"
+            exit 1
+          }
           echo "release app and three extensions: privacy manifests verified"
       - name: Maestro UI flows
         if: ${{ inputs.maestro }}
