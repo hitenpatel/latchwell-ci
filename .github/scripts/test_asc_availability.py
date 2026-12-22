@@ -48,6 +48,23 @@ class TerritoryTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.report(["CAN"], bad)
 
+    def test_rejects_missing_record_fields_and_duplicate_territories(self):
+        with self.assertRaises(ValueError):
+            report_availability(Mock(return_value={}), "app", ["GBR"])
+        self.fixture["data"].append(self.fixture["data"][0])
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            self.report(["GBR"], self.fixture)
+
+    def test_repeated_page_fails(self):
+        self.fixture["links"]["next"] = "https://api.appstoreconnect.apple.com/v2/appAvailabilities/abc/territoryAvailabilities?include=territory&limit=200"
+        with self.assertRaisesRegex(ValueError, "Repeated"):
+            self.report(["GBR"], self.fixture)
+
+    def test_no_spec_warns_and_bad_spec_fails(self):
+        self.assertIn("::warning::", self.report(None, self.fixture))
+        with self.assertRaises(ValueError):
+            self.report(["Invalid"], self.fixture)
+
     def test_no_record_warns(self):
         lines = []
         self.assertIsNone(report_availability(Mock(return_value=None), "app", ["CAN"], lines.append))

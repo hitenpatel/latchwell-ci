@@ -1,6 +1,6 @@
 """Compare the selected storefronts with App Store Connect, without modifying them."""
 import re
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 
 def territories(call, record_id):
@@ -29,7 +29,7 @@ def territories(call, record_id):
         page = (result.get("links") or {}).get("next")
         if page:
             link = urlsplit(page)
-            if link.scheme != "https" or link.netloc != "api.appstoreconnect.apple.com" or link.path != path:
+            if link.scheme != "https" or link.netloc != "api.appstoreconnect.apple.com" or unquote(link.path) != unquote(path):
                 raise ValueError("Unexpected territory availability pagination URL")
             page = path + "?" + link.query
     return settings
@@ -40,10 +40,13 @@ def report_availability(call, app_id, expected, emit=print):
     if record is None:
         emit("::warning::No app availability record found")
         return None
-    settings = territories(call, record["data"]["id"])
+    data = record.get("data")
+    if not isinstance(data, dict) or not data.get("id") or not isinstance(data.get("attributes"), dict):
+        raise ValueError("Incomplete app availability record")
+    settings = territories(call, data["id"])
     live = {code for code, available in settings.items() if available}
     emit("availability live: " + (",".join(sorted(live)) or "none"))
-    emit("availability in new territories: " + str(record["data"]["attributes"].get("availableInNewTerritories")))
+    emit("availability in new territories: " + str(data["attributes"].get("availableInNewTerritories")))
     if expected is None:
         emit("::warning::No availability list in metadata to compare")
         return record

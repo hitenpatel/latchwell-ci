@@ -2,7 +2,8 @@
 the app repo (docs/release/app-store-metadata.json). The version is the one named by version.versionString; with
 APPLY it is created when missing. A version that is live or in review is never written. Without APPLY it only reads.
 With SUBMIT=1 as well, and only when every write succeeded, the version is submitted for App Review.
-Never changes prices; sets availability only when none exists yet. Secrets come from env."""
+AVAILABILITY_ONLY=1 reports just the storefront comparison and ignores APPLY and SUBMIT.
+Never changes prices. Only initialises availability if no record exists. Secrets come from env."""
 import base64, json, os, sys, time, urllib.request, urllib.error
 import jwt
 from asc_availability import report_availability
@@ -46,6 +47,7 @@ app = next(a for a in apps if a["attributes"]["bundleId"] == BUNDLE); A = app["i
 # App-wide availability is independent of the version. Report it even before that version exists.
 avail = report_availability(call, A, spec.get("availability"))
 if availability_only:
+    print("::notice::Read-only storefront report. Apply and submit are disabled.")
     sys.exit(0)
 show("app", app["attributes"])
 

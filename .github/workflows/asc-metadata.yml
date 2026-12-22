@@ -1,4 +1,5 @@
 name: asc-metadata
+# With availability_only the workflow reads storefronts and exits before selecting or writing a version.
 # Reports the App Store metadata of the pre-release version; with apply, sets it from
 # docs/release/app-store-metadata.json in the app repo (creating the named version if missing); with submit as well,
 # submits that version for App Review. Never changes price; sets availability only when none exists.
