@@ -1,8 +1,13 @@
 {
   "data": [
-    {"type": "territoryAvailabilities", "id": "a", "attributes": {"available": true}, "relationships": {"territory": {"data": {"type": "territories", "id": "GBR"}}}},
-    {"type": "territoryAvailabilities", "id": "b", "attributes": {"available": true}, "relationships": {"territory": {"data": {"type": "territories", "id": "USA"}}}},
-    {"type": "territoryAvailabilities", "id": "c", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "CAN"}}}}
+    {"type": "territoryAvailabilities", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "AUS"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "CAN"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": true}, "relationships": {"territory": {"data": {"type": "territories", "id": "GBR"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "IND"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "IRL"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "NZL"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "SGP"}}}},
+    {"type": "territoryAvailabilities", "attributes": {"available": true}, "relationships": {"territory": {"data": {"type": "territories", "id": "USA"}}}}
   ],
   "links": {}
 }

@@ -15,6 +15,7 @@ from asc_availability import report_availability
 
 class TerritoryTests(unittest.TestCase):
     def setUp(self):
+        # Redacted projection of the eight territory flags from the 22 December 2026 read-only report (51094162697).
         self.fixture = json.loads((Path(__file__).parent / "fixtures/territory_availability.json").read_text())
         self.record = {"data": {"id": "abc", "attributes": {"availableInNewTerritories": False}}}
 
@@ -28,6 +29,11 @@ class TerritoryTests(unittest.TestCase):
         self.assertIs(result, self.record)
         return "\n".join(lines)
 
+    def test_recorded_rollout(self):
+        report = self.report(["GBR", "USA", "AUS", "CAN", "IND", "IRL", "NZL", "SGP"], self.fixture)
+        self.assertIn("missing: AUS,CAN,IND,IRL,NZL,SGP, unexpected: none", report)
+        self.assertIn("availability live: GBR,USA", report)
+
     def test_missing_and_unexpected_are_separate(self):
         report = self.report(["GBR", "CAN"], self.fixture)
         self.assertIn("availability live: GBR,USA", report)
@@ -40,7 +46,7 @@ class TerritoryTests(unittest.TestCase):
 
     def test_pagination(self):
         self.fixture["links"]["next"] = "https://api.appstoreconnect.apple.com/v2/appAvailabilities/abc/territoryAvailabilities?cursor=two"
-        last = {"data": [self.fixture["data"].pop(0)]}
+        last = {"data": [self.fixture["data"].pop()]}
         self.assertNotIn("warning", self.report(["GBR", "USA"], self.fixture, last))
 
     def test_bad_response_is_not_a_match(self):

@@ -5,6 +5,7 @@ With SUBMIT=1 as well, and only when every write succeeded, the version is submi
 AVAILABILITY_ONLY=1 reports just the storefront comparison and ignores APPLY and SUBMIT.
 Never changes prices. Only initialises availability if no record exists. Secrets come from env."""
 import base64, json, os, sys, time, urllib.request, urllib.error
+from pathlib import Path
 import jwt
 from asc_availability import report_availability
 
@@ -12,7 +13,7 @@ BUNDLE = "app.latchwell.ios"
 availability_only = os.environ.get("AVAILABILITY_ONLY") == "1"
 apply = not availability_only and os.environ.get("APPLY") == "1"
 submit = apply and os.environ.get("SUBMIT") == "1"
-spec = json.load(open(sys.argv[1])) if len(sys.argv) > 1 else {}
+spec = json.loads(Path(sys.argv[1]).read_text()) if len(sys.argv) > 1 else {}
 key = base64.b64decode(os.environ["ASC_KEY_B64"]).decode()
 tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
                  key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
