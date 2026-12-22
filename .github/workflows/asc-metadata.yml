@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       sha: { description: "Forgejo commit holding the metadata", required: true }
+      availability_only: { description: "report storefronts only, ignoring apply and submit", type: boolean, default: false }
       apply: { description: "write the metadata (default: report only)", type: boolean, default: false }
       submit: { description: "after a clean apply, submit the version for App Review", type: boolean, default: false }
 permissions: { contents: read }
@@ -25,11 +26,14 @@ jobs:
           AUTH=$(printf 'oauth2:%s' "$TOKEN" | base64); echo "::add-mask::$AUTH"; echo "::add-mask::$HOST"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone -q --branch main "https://${HOST}/hiten/latchwell.git" src 2>/dev/null || { echo "::error::clone failed"; exit 1; }
           git -C src checkout -q "$SHA" || { echo "::error::checkout failed"; exit 1; }
+      - name: Test availability reporting
+        run: python3 -B -m unittest discover -s ci/.github/scripts -p 'test_asc_*.py'
       - name: Report or apply metadata
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_B64 }}
+          AVAILABILITY_ONLY: "${{ inputs.availability_only && '1' || '0' }}"
           APPLY: "${{ inputs.apply && '1' || '0' }}"
           SUBMIT: "${{ inputs.submit && '1' || '0' }}"
         run: |

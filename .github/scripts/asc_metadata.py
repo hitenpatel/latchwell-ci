@@ -5,9 +5,11 @@ With SUBMIT=1 as well, and only when every write succeeded, the version is submi
 Never changes prices; sets availability only when none exists yet. Secrets come from env."""
 import base64, json, os, sys, time, urllib.request, urllib.error
 import jwt
+from asc_availability import report_availability
 
 BUNDLE = "app.latchwell.ios"
-apply = os.environ.get("APPLY") == "1"
+availability_only = os.environ.get("AVAILABILITY_ONLY") == "1"
+apply = not availability_only and os.environ.get("APPLY") == "1"
 submit = apply and os.environ.get("SUBMIT") == "1"
 spec = json.load(open(sys.argv[1])) if len(sys.argv) > 1 else {}
 key = base64.b64decode(os.environ["ASC_KEY_B64"]).decode()
@@ -15,7 +17,7 @@ tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "
                  key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
 API = "https://api.appstoreconnect.apple.com"
 
-def call(method, path, body=None, fatal=True):
+def call(method, path, body=None, fatal=True, missing_ok=False):
     req = urllib.request.Request(API + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
     for attempt in range(6):
@@ -23,6 +25,8 @@ def call(method, path, body=None, fatal=True):
             with urllib.request.urlopen(req, timeout=60) as r:
                 raw = r.read(); return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
+            if missing_ok and e.code == 404:
+                return None
             # App Store Connect returned intermittent 500s on reads (2026-11-17); retry reads only, never writes.
             if method == "GET" and e.code >= 500 and attempt < 5:
                 time.sleep(5 * 2 ** attempt); continue
@@ -39,6 +43,10 @@ def show(label, attrs, keys=None):
 
 apps = call("GET", "/v1/apps?limit=50&fields%5Bapps%5D=bundleId,name,primaryLocale,contentRightsDeclaration")["data"]
 app = next(a for a in apps if a["attributes"]["bundleId"] == BUNDLE); A = app["id"]
+# App-wide availability is independent of the version. Report it even before that version exists.
+avail = report_availability(call, A, spec.get("availability"))
+if availability_only:
+    sys.exit(0)
 show("app", app["attributes"])
 
 # Editable states; anything else (live, in review, pending release) is never written.
@@ -101,8 +109,6 @@ for x in (groups or {}).get("included", []): print("subscription", {k: x["attrib
 for g in (groups or {}).get("data", []):
     gl = call("GET", f"/v1/subscriptionGroups/{g['id']}/subscriptionGroupLocalizations", fatal=False)
     print("subscription group", g["attributes"].get("referenceName"), "localizations", [(x["attributes"].get("locale"), x["attributes"].get("name"), x["attributes"].get("state")) for x in (gl or {}).get("data", [])])
-avail = call("GET", f"/v1/apps/{A}/appAvailabilityV2", fatal=False)
-print("availability", avail and avail["data"]["attributes"])
 pp = call("GET", f"/v1/apps/{A}/appPricePoints?filter%5Bterritory%5D=GBR&limit=1", fatal=False)
 print("price points reachable", bool(pp))
 

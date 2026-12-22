@@ -1,0 +1,8 @@
+{
+  "data": [
+    {"type": "territoryAvailabilities", "id": "a", "attributes": {"available": true}, "relationships": {"territory": {"data": {"type": "territories", "id": "GBR"}}}},
+    {"type": "territoryAvailabilities", "id": "b", "attributes": {"available": true}, "relationships": {"territory": {"data": {"type": "territories", "id": "USA"}}}},
+    {"type": "territoryAvailabilities", "id": "c", "attributes": {"available": false}, "relationships": {"territory": {"data": {"type": "territories", "id": "CAN"}}}}
+  ],
+  "links": {}
+}
