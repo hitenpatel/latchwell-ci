@@ -32,6 +32,8 @@ class TerritoryTests(unittest.TestCase):
     def test_recorded_rollout(self):
         report = self.report(["GBR", "USA", "AUS", "CAN", "IND", "IRL", "NZL", "SGP"], self.fixture)
         self.assertIn("missing: AUS,CAN,IND,IRL,NZL,SGP, unexpected: none", report)
+        self.assertIn("::warning::", report)
+        self.assertIn("availability requested: AUS=False, CAN=False, GBR=True, IND=False, IRL=False, NZL=False, SGP=False, USA=True", report)
         self.assertIn("availability live: GBR,USA", report)
 
     def test_missing_and_unexpected_are_separate(self):
