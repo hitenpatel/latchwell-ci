@@ -23,7 +23,14 @@ class MaestroSelectionTests(unittest.TestCase):
         )
 
     def test_empty_selection_keeps_whole_directory(self):
-        self.assertEqual(self.select('').stdout.strip(), 'maestro')
+        result = self.select('')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'maestro')
+
+    def test_linked_directory_is_rejected(self):
+        moved = self.source.rename(self.root / 'moved')
+        self.source.symlink_to(moved, target_is_directory=True)
+        self.assertNotEqual(self.select('01_onboarding').returncode, 0)
 
     def test_selects_only_requested_files_with_shared_number(self):
         names = ['14_exit_copy_surfaces', '14_pairing_paywall_upgrade']

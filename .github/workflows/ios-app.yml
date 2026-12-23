@@ -25,6 +25,18 @@ jobs:
           AUTH=$(printf 'oauth2:%s' "$TOKEN" | base64); echo "::add-mask::$AUTH"; echo "::add-mask::$HOST"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone -q --branch "$BRANCH" "https://${HOST}/hiten/latchwell.git" src 2>/dev/null || { echo "::error::clone failed"; exit 1; }
           git -C src checkout -q "$SHA" || { echo "::error::checkout failed"; exit 1; }
+      - name: Check Maestro selection
+        if: ${{ inputs.maestro || inputs.maestro_flows != '' }}
+        env:
+          MAESTRO_FLOWS: ${{ inputs.maestro_flows }}
+          MAESTRO_ENABLED: ${{ inputs.maestro }}
+        run: |
+          set -euo pipefail
+          [[ "$MAESTRO_ENABLED" == true ]] || { echo "::error::Enable Maestro to select flows"; exit 1; }
+          python3 -B -m unittest discover -s ci/.github/scripts -p 'test_maestro_*.py'
+          cd src/ios/App
+          FLOW_DIR=$(python3 -I "$GITHUB_WORKSPACE/ci/.github/scripts/maestro_selection.py")
+          echo "FLOW_DIR=$FLOW_DIR" >> "$GITHUB_ENV"
       - name: Test privacy declarations
         run: |
           set -euo pipefail
@@ -98,7 +110,6 @@ jobs:
           xcrun simctl status_bar "$SIM" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
           xcrun simctl install "$SIM" "$APP"
           cd src/ios/App
-          FLOW_DIR=$(python3 -I "$GITHUB_WORKSPACE/ci/.github/scripts/maestro_selection.py")
           # The XCUITest driver can take minutes to start on a busy runner; one full retry absorbs that.
           export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
           for attempt in 1 2; do
