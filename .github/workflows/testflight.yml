@@ -6,18 +6,25 @@ on:
   workflow_dispatch:
     inputs:
       sha: { description: "Forgejo commit on main", required: true }
+      inspect_intel: { description: "Use the standard Intel runner for INSPECT only", type: boolean, default: false }
       confirm: { description: "type UPLOAD to upload, or INSPECT to export locally and print each bundle's entitlements (no upload)", required: true }
 permissions: { contents: read }
 concurrency: { group: testflight, cancel-in-progress: false }
 jobs:
   upload:
-    runs-on: macos-26
+    runs-on: ${{ inputs.inspect_intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 60
     steps:
       # A guard against accidental dispatch only; the owner's approval is a procedural step (manual steps), not enforced here.
       - name: Confirm
-        env: { CONFIRM: "${{ inputs.confirm }}" }
-        run: '[ "$CONFIRM" = UPLOAD ] || [ "$CONFIRM" = INSPECT ] || { echo "::error::type UPLOAD or INSPECT"; exit 1; }'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          INTEL: ${{ inputs.inspect_intel }}
+        run: |
+          case "$CONFIRM:$INTEL" in
+            INSPECT:true|INSPECT:false|UPLOAD:false) ;;
+            *) echo "::error::Intel supports INSPECT only. Check the confirmation and runner."; exit 1 ;;
+          esac
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { path: ci, sparse-checkout: .github/scripts, sparse-checkout-cone-mode: false, persist-credentials: false }
       - name: Clone source at sha
@@ -87,6 +94,9 @@ jobs:
               echo "$(basename "$bundle"): systemUptime selector not found by strings"
             fi
           done
+          if [ "$CONFIRM" = INSPECT ]; then
+            [ "$(/usr/libexec/PlistBuddy -c "Print :destination" "$RUNNER_TEMP/export.plist")" = export ] || exit 1
+          fi
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportPath "$RUNNER_TEMP/out" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" "${AUTH[@]}" \
             > "$RUNNER_TEMP/export.log" 2>&1 || { echo "upload failed:"; sanitize < "$RUNNER_TEMP/export.log"; exit 1; }
