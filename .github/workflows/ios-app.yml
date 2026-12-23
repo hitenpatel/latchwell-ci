@@ -6,14 +6,29 @@ on:
       branch: { description: "Forgejo branch holding the commit", required: false, default: main }
       maestro: { description: "run Maestro UI flows", type: boolean, default: true }
       maestro_flows: { description: "Optional comma-separated flow names without .yaml, empty runs all", type: string, required: false, default: "" }
+      macos:
+        description: "Standard hosted runner (Intel for simulator checks only)"
+        type: choice
+        required: false
+        default: macos-26
+        options: [macos-26, macos-26-intel]
       ipa: { description: "build an encrypted development IPA", type: boolean, default: false }
       simulator: { description: "simulator name prefix, e.g. 'iPhone 17 Pro Max' for App Store screenshots (empty = first iPhone)", required: false, default: "" }
 permissions: { contents: read }
 jobs:
   app:
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
     steps:
+      - name: Check runner and build mode
+        env:
+          IMAGE: ${{ inputs.macos }}
+          BUILD_IPA: ${{ inputs.ipa }}
+        run: |
+          case "$IMAGE:$BUILD_IPA" in
+            macos-26:true|macos-26:false|macos-26-intel:false) ;;
+            *) echo "::error::Choose a standard image and disable IPA on Intel"; exit 1 ;;
+          esac
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { path: ci, sparse-checkout: .github/scripts, sparse-checkout-cone-mode: false, persist-credentials: false }
       - name: Clone source at sha
@@ -149,13 +164,13 @@ jobs:
         if: ${{ failure() && inputs.maestro }}
         with: { name: maestro-screenshots, path: "${{ runner.temp }}/maestro-debug", retention-days: 3, if-no-files-found: ignore }
       - name: Import development certificate
-        if: ${{ inputs.ipa }}
+        if: ${{ inputs.ipa && inputs.macos == 'macos-26' }}
         env:
           DEV_CERT_P12_B64: ${{ secrets.DEV_CERT_P12_B64 }}
           DEV_CERT_P12_PASSWORD: ${{ secrets.DEV_CERT_P12_PASSWORD }}
         run: bash "$GITHUB_WORKSPACE/ci/.github/scripts/import-dev-cert.sh"
       - name: Development IPA (encrypted)
-        if: ${{ inputs.ipa }}
+        if: ${{ inputs.ipa && inputs.macos == 'macos-26' }}
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -192,5 +207,5 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/dev-signing.keychain-db" 2>/dev/null || true; rm -f "$RUNNER_TEMP/asc.p8"; rm -rf "$RUNNER_TEMP/out" "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP"/*.log
       - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
-        if: ${{ inputs.ipa }}
+        if: ${{ inputs.ipa && inputs.macos == 'macos-26' }}
         with: { name: Latchwell-ipa-enc, path: "${{ runner.temp }}/Latchwell.ipa.enc", retention-days: 7, if-no-files-found: error }
