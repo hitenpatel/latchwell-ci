@@ -5,6 +5,7 @@ on:
       sha: { description: "Forgejo commit", required: true }
       branch: { description: "Forgejo branch holding the commit", required: false, default: main }
       maestro: { description: "run Maestro UI flows", type: boolean, default: true }
+      maestro_flows: { description: "Optional comma-separated flow names without .yaml, empty runs all", type: string, required: false, default: "" }
       ipa: { description: "build an encrypted development IPA", type: boolean, default: false }
       simulator: { description: "simulator name prefix, e.g. 'iPhone 17 Pro Max' for App Store screenshots (empty = first iPhone)", required: false, default: "" }
 permissions: { contents: read }
@@ -86,6 +87,8 @@ jobs:
           echo "release app and three extensions: privacy manifests verified"
       - name: Maestro UI flows
         if: ${{ inputs.maestro }}
+        env:
+          MAESTRO_FLOWS: ${{ inputs.maestro_flows }}
         run: |
           set -euo pipefail
           curl -fsSL "https://get.maestro.mobile.dev" | bash > /dev/null 2>&1
@@ -95,13 +98,16 @@ jobs:
           xcrun simctl status_bar "$SIM" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
           xcrun simctl install "$SIM" "$APP"
           cd src/ios/App
+          FLOW_DIR=$(python3 -I "$GITHUB_WORKSPACE/ci/.github/scripts/maestro_selection.py")
           # The XCUITest driver can take minutes to start on a busy runner; one full retry absorbs that.
           export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
           for attempt in 1 2; do
-            if maestro --device "$SIM" test maestro/ --format junit --output "$RUNNER_TEMP/maestro.xml" > "$RUNNER_TEMP/maestro.log" 2>&1; then
-              grep -E "Passed|Flow|✅" "$RUNNER_TEMP/maestro.log" | tail -10; exit 0
+            if maestro --device "$SIM" test "$FLOW_DIR" --format junit --output "$RUNNER_TEMP/maestro.xml" > "$RUNNER_TEMP/maestro.log" 2>&1; then
+              grep -E "Passed|Flow|✅" "$RUNNER_TEMP/maestro.log" | tail -30; exit 0
             fi
-            echo "maestro attempt $attempt failed:"; grep -E "Passed|Failed|Flows|DriverTimeout" "$RUNNER_TEMP/maestro.log" | tail -12
+            echo "maestro attempt $attempt failed:"; grep -E "Passed|Failed|Flows|DriverTimeout" "$RUNNER_TEMP/maestro.log" | tail -30
+            # An explicit rerun should not repeat flows that just passed.
+            if [ -n "$MAESTRO_FLOWS" ]; then break; fi
           done
           exit 1
       - name: Collect Maestro screen captures
